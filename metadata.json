@@ -1,0 +1,20 @@
+{
+  "KPlugin": {
+    "Authors": [
+      {
+        "Email": "denysmb@zoho.com",
+        "Name": "Denys Madureira"
+      }
+    ],
+    "Category": "Utilities",
+    "Description": "Quick translate texts",
+    "Icon": "translate",
+    "Id": "io.github.denysmb.klaro-plasmoid",
+    "Name": "Klaro Plasmoid",
+    "Version": "1",
+    "Website": "https://github.com/DenysMb/Klaro-Plasmoid",
+    "BugReportUrl": "https://github.com/DenysMb/Klaro-Plasmoid/issues"
+  },
+  "X-Plasma-API-Minimum-Version": "6.0",
+  "KPackageStructure": "Plasma/Applet"
+}
