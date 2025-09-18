@@ -177,6 +177,11 @@ function all() {
     return languages;
 }
 
+function labelFor(code) {
+    const index = indexFor(code);
+    return index >= 0 ? languages[index].label : "";
+}
+
 function indexFor(code) {
     for (let i = 0; i < languages.length; ++i) {
         if (languages[i].code === code) {
@@ -185,4 +190,3 @@ function indexFor(code) {
     }
     return -1;
 }
-

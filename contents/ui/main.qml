@@ -10,10 +10,15 @@ PlasmoidItem {
     id: root
 
     readonly property var availableLanguages: Languages.all()
-    readonly property var sourceLanguages: (function () {
-        const list = [{ label: qsTr("Auto"), code: "" }];
-        return list.concat(availableLanguages);
-    })()
+    property string detectedSourceLanguageCode: ""
+    property string detectedSourceLanguageLabel: ""
+    readonly property string autoSourceLabel: detectedSourceLanguageLabel.length
+        ? qsTr("Auto (%1)").arg(detectedSourceLanguageLabel)
+        : qsTr("Auto")
+    readonly property var sourceLanguages: [{
+            label: autoSourceLabel,
+            code: ""
+        }].concat(availableLanguages)
 
     property bool isTranslating: false
     property string lastCommandSource: ""
@@ -21,6 +26,11 @@ PlasmoidItem {
     property string sourceText: ""
     property string translatedText: ""
     property string lastSourceLanguageCode: "pt-BR"
+    property string pendingDetectionText: ""
+    property bool detectionInProgress: false
+    property string detectionCommandSource: ""
+    property string detectionOutputBuffer: ""
+    property bool targetLanguageSyncInProgress: false
 
     property int sourceLanguageIndex: 0
 
@@ -33,9 +43,93 @@ PlasmoidItem {
     })()
 
     onSourceLanguageIndexChanged: {
-        const code = sourceLanguageCode();
-        if (code.length) {
-            root.lastSourceLanguageCode = code;
+        if (root.sourceLanguageIndex === 0) {
+            if (root.detectionCommandSource.length) {
+                languageDetector.disconnectSource(root.detectionCommandSource);
+                root.detectionCommandSource = "";
+            }
+            root.detectedSourceLanguageCode = "";
+            root.detectedSourceLanguageLabel = "";
+            root.pendingDetectionText = "";
+            root.detectionInProgress = false;
+            root.detectionOutputBuffer = "";
+        } else {
+            const code = sourceLanguageCode();
+            if (code.length) {
+                root.lastSourceLanguageCode = code;
+            }
+            root.detectedSourceLanguageCode = "";
+            root.detectedSourceLanguageLabel = "";
+            root.detectionOutputBuffer = "";
+        }
+    }
+
+    Plasma5Support.DataSource {
+        id: languageDetector
+        engine: "executable"
+        connectedSources: []
+
+        onNewData: function (source, data) {
+            if (source !== root.detectionCommandSource) {
+                return;
+            }
+
+            root.detectionOutputBuffer += data.stdout || "";
+            const stderrOutput = (data.stderr || "").trim();
+
+            if (stderrOutput.length) {
+                root.errorMessage = stderrOutput;
+            }
+
+            const trimmed = root.detectionOutputBuffer.trim();
+            if (!trimmed.length) {
+                return;
+            }
+
+            const lines = trimmed.split(/\r?\n/);
+            let label = lines.length ? lines[0].trim() : "";
+            let detectedCode = "";
+            for (let i = 0; i < lines.length; ++i) {
+                const line = lines[i];
+                if (line.startsWith("Code")) {
+                    const parts = line.trim().split(/\s+/);
+                    detectedCode = parts.length ? parts[parts.length - 1] : "";
+                    break;
+                }
+            }
+
+            if (!detectedCode.length) {
+                return;
+            }
+
+            if (!label.length) {
+                const fallbackLabel = Languages.labelFor(detectedCode);
+                if (fallbackLabel.length) {
+                    label = fallbackLabel;
+                }
+            }
+
+            if (label.length) {
+                root.detectedSourceLanguageLabel = label;
+            }
+
+            if (detectedCode.length) {
+                root.detectedSourceLanguageCode = detectedCode;
+                root.lastSourceLanguageCode = detectedCode;
+            }
+
+            root.detectionOutputBuffer = "";
+            root.detectionInProgress = false;
+            languageDetector.disconnectSource(source);
+            root.detectionCommandSource = "";
+        }
+
+        onSourceDisconnected: function (source) {
+            if (source === root.detectionCommandSource) {
+                root.detectionCommandSource = "";
+                root.detectionInProgress = false;
+                root.detectionOutputBuffer = "";
+            }
         }
     }
 
@@ -56,22 +150,50 @@ PlasmoidItem {
     function setSourceLanguageByCode(code) {
         if (!code || !code.length) {
             root.sourceLanguageIndex = 0;
-            return;
-        }
-
-        const index = Languages.indexFor(code);
-        root.sourceLanguageIndex = index >= 0 ? index + 1 : 0;
-    }
-
-    function setTargetLanguageByCode(code) {
-        if (!code || !code.length) {
-            return;
+            return true;
         }
 
         const index = Languages.indexFor(code);
         if (index >= 0) {
-            root.targetLanguageIndex = index;
+            root.sourceLanguageIndex = index + 1;
+            root.lastSourceLanguageCode = code;
+            root.detectedSourceLanguageCode = "";
+            root.detectedSourceLanguageLabel = "";
+            return true;
         }
+
+        root.sourceLanguageIndex = 0;
+        return false;
+    }
+
+    function setTargetLanguageByCode(code) {
+        if (!code || !code.length) {
+            return false;
+        }
+
+        const index = Languages.indexFor(code);
+        if (index >= 0) {
+            root.targetLanguageSyncInProgress = true;
+            root.targetLanguageIndex = index;
+            Qt.callLater(function () {
+                root.targetLanguageSyncInProgress = false;
+            });
+            return true;
+        }
+
+        return false;
+    }
+
+    function startDetection(text) {
+        if (!text || !text.length) {
+            return;
+        }
+
+        const command = `trans -no-ansi -identify ${shellQuote(text)}`;
+        root.detectionCommandSource = command;
+        root.detectionOutputBuffer = "";
+        root.detectionInProgress = true;
+        languageDetector.connectSource(command);
     }
 
     function shellQuote(text) {
@@ -82,6 +204,13 @@ PlasmoidItem {
         if (lastCommandSource) {
             translator.disconnectSource(lastCommandSource);
             lastCommandSource = "";
+        }
+
+        if (root.detectionCommandSource.length) {
+            languageDetector.disconnectSource(root.detectionCommandSource);
+            root.detectionCommandSource = "";
+            root.detectionInProgress = false;
+            root.detectionOutputBuffer = "";
         }
 
         const trimmedText = root.sourceText.trim();
@@ -108,8 +237,19 @@ PlasmoidItem {
             return;
         }
 
+        const quotedText = shellQuote(root.sourceText);
         const languageArgument = sourceCode.length ? `${sourceCode}:${targetCode}` : `:${targetCode}`;
-        const command = `trans -b ${languageArgument} ${shellQuote(root.sourceText)}`;
+        const command = `trans -b ${languageArgument} ${quotedText}`;
+
+        if (sourceCode.length) {
+            root.pendingDetectionText = "";
+            root.detectedSourceLanguageCode = "";
+            root.detectedSourceLanguageLabel = "";
+        } else {
+            root.pendingDetectionText = trimmedText;
+            root.detectedSourceLanguageCode = "";
+            root.detectedSourceLanguageLabel = "";
+        }
 
         root.translatedText = "";
         root.errorMessage = "";
@@ -121,19 +261,32 @@ PlasmoidItem {
     function swapLanguages() {
         const sourceCode = sourceLanguageCode();
         const targetCode = targetLanguageCode();
+        const detectedCode = root.detectedSourceLanguageCode;
+        const previousLastSource = root.lastSourceLanguageCode;
 
         setSourceLanguageByCode(targetCode);
 
+        let targetSet = false;
         if (sourceCode.length) {
-            setTargetLanguageByCode(sourceCode);
-        } else if (root.lastSourceLanguageCode.length) {
-            setTargetLanguageByCode(root.lastSourceLanguageCode);
+            targetSet = setTargetLanguageByCode(sourceCode);
+        }
+        if (!targetSet && detectedCode.length) {
+            targetSet = setTargetLanguageByCode(detectedCode);
+        }
+        if (!targetSet && previousLastSource.length) {
+            setTargetLanguageByCode(previousLastSource);
         }
 
         const previousSourceText = root.sourceText;
         const previousTranslatedText = root.translatedText;
         root.sourceText = previousTranslatedText.length ? previousTranslatedText : previousSourceText;
         root.translatedText = previousSourceText;
+
+        Qt.callLater(function () {
+            if (root.sourceText.trim().length) {
+                root.runTranslation();
+            }
+        });
     }
 
     Plasma5Support.DataSource {
@@ -146,15 +299,25 @@ PlasmoidItem {
                 return;
             }
 
-            const output = (data.stdout || "").trim();
+            const stdoutText = data.stdout || "";
             const stderrOutput = (data.stderr || "").trim();
 
-            root.translatedText = output;
-            root.errorMessage = stderrOutput;
+            root.translatedText = stdoutText.trim();
+            if (stderrOutput.length) {
+                root.errorMessage = stderrOutput;
+            } else {
+                root.errorMessage = "";
+            }
             root.isTranslating = false;
 
             translator.disconnectSource(source);
             root.lastCommandSource = "";
+
+            const detectionText = root.pendingDetectionText;
+            root.pendingDetectionText = "";
+            if (detectionText.length) {
+                startDetection(detectionText);
+            }
         }
 
         onSourceDisconnected: function (source) {
@@ -201,6 +364,7 @@ PlasmoidItem {
                 Layout.alignment: Qt.AlignVCenter
                 icon.name: "boost"
                 Accessible.name: "Trocar idiomas"
+                enabled: (root.sourceLanguageIndex !== 0 || root.detectedSourceLanguageCode.length > 0) && !root.detectionInProgress
                 onClicked: root.swapLanguages()
             }
 
@@ -215,6 +379,9 @@ PlasmoidItem {
                 onCurrentIndexChanged: {
                     if (root.targetLanguageIndex !== currentIndex) {
                         root.targetLanguageIndex = currentIndex;
+                    }
+                    if (!root.targetLanguageSyncInProgress && root.sourceText.trim().length) {
+                        root.runTranslation();
                     }
                 }
             }
