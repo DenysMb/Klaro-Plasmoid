@@ -10,17 +10,19 @@ PlasmoidItem {
     id: root
 
     readonly property var availableLanguages: Languages.all()
+    readonly property var sourceLanguages: (function () {
+        const list = [{ label: qsTr("Auto"), code: "" }];
+        return list.concat(availableLanguages);
+    })()
 
     property bool isTranslating: false
     property string lastCommandSource: ""
     property string errorMessage: ""
     property string sourceText: ""
     property string translatedText: ""
+    property string lastSourceLanguageCode: "pt-BR"
 
-    property int sourceLanguageIndex: (function () {
-        const index = Languages.indexFor("pt-BR");
-        return index >= 0 ? index : 0;
-    })()
+    property int sourceLanguageIndex: 0
 
     property int targetLanguageIndex: (function () {
         const index = Languages.indexFor("en");
@@ -30,11 +32,46 @@ PlasmoidItem {
         return availableLanguages.length > 1 ? 1 : (availableLanguages.length ? 0 : -1);
     })()
 
-    function languageCode(index) {
-        if (index < 0 || index >= availableLanguages.length) {
-            return "auto";
+    onSourceLanguageIndexChanged: {
+        const code = sourceLanguageCode();
+        if (code.length) {
+            root.lastSourceLanguageCode = code;
         }
-        return availableLanguages[index].code;
+    }
+
+    function sourceLanguageCode() {
+        if (root.sourceLanguageIndex < 0 || root.sourceLanguageIndex >= root.sourceLanguages.length) {
+            return "";
+        }
+        return root.sourceLanguages[root.sourceLanguageIndex].code;
+    }
+
+    function targetLanguageCode() {
+        if (root.targetLanguageIndex < 0 || root.targetLanguageIndex >= root.availableLanguages.length) {
+            return "";
+        }
+        return root.availableLanguages[root.targetLanguageIndex].code;
+    }
+
+    function setSourceLanguageByCode(code) {
+        if (!code || !code.length) {
+            root.sourceLanguageIndex = 0;
+            return;
+        }
+
+        const index = Languages.indexFor(code);
+        root.sourceLanguageIndex = index >= 0 ? index + 1 : 0;
+    }
+
+    function setTargetLanguageByCode(code) {
+        if (!code || !code.length) {
+            return;
+        }
+
+        const index = Languages.indexFor(code);
+        if (index >= 0) {
+            root.targetLanguageIndex = index;
+        }
     }
 
     function shellQuote(text) {
@@ -55,17 +92,24 @@ PlasmoidItem {
             return;
         }
 
-        const sourceCode = languageCode(root.sourceLanguageIndex);
-        const targetCode = languageCode(root.targetLanguageIndex);
+        const sourceCode = sourceLanguageCode();
+        const targetCode = targetLanguageCode();
 
-        if (sourceCode === targetCode) {
+        if (!targetCode.length) {
+            root.errorMessage = qsTr("Selecione um idioma de destino.");
+            root.isTranslating = false;
+            return;
+        }
+
+        if (sourceCode.length && sourceCode === targetCode) {
             root.translatedText = root.sourceText;
             root.errorMessage = "";
             root.isTranslating = false;
             return;
         }
 
-        const command = `trans -b ${sourceCode}:${targetCode} ${shellQuote(root.sourceText)}`;
+        const languageArgument = sourceCode.length ? `${sourceCode}:${targetCode}` : `:${targetCode}`;
+        const command = `trans -b ${languageArgument} ${shellQuote(root.sourceText)}`;
 
         root.translatedText = "";
         root.errorMessage = "";
@@ -75,9 +119,16 @@ PlasmoidItem {
     }
 
     function swapLanguages() {
-        const currentSourceIndex = root.sourceLanguageIndex;
-        root.sourceLanguageIndex = root.targetLanguageIndex;
-        root.targetLanguageIndex = currentSourceIndex;
+        const sourceCode = sourceLanguageCode();
+        const targetCode = targetLanguageCode();
+
+        setSourceLanguageByCode(targetCode);
+
+        if (sourceCode.length) {
+            setTargetLanguageByCode(sourceCode);
+        } else if (root.lastSourceLanguageCode.length) {
+            setTargetLanguageByCode(root.lastSourceLanguageCode);
+        }
 
         const previousSourceText = root.sourceText;
         const previousTranslatedText = root.translatedText;
@@ -134,7 +185,7 @@ PlasmoidItem {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 Layout.minimumWidth: 0
-                model: root.availableLanguages
+                model: root.sourceLanguages
                 textRole: "label"
                 currentIndex: root.sourceLanguageIndex
                 onCurrentIndexChanged: {
