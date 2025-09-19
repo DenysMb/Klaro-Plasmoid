@@ -44,7 +44,7 @@ PlasmoidItem {
 
     // Auto translation configuration
     property bool autoTranslate: true
-    property int autoTranslateDelay: 1500
+    property int autoTranslateDelay: 500
     property string lastAutoTranslatedText: ""
     property bool manualTranslationTriggered: false
 
