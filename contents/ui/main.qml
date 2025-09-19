@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.plasma5support as Plasma5Support
+import org.kde.plasma.extras as PlasmaExtras
 import org.kde.kirigami as Kirigami
 import "languages.js" as Languages
 
@@ -370,7 +371,7 @@ PlasmoidItem {
         }
     }
 
-    fullRepresentation: ColumnLayout {
+    fullRepresentation: PlasmaExtras.Representation {
         id: mainLayout
 
         Layout.minimumWidth: Kirigami.Units.gridUnit * 20
@@ -380,110 +381,120 @@ PlasmoidItem {
 
         spacing: Kirigami.Units.largeSpacing
 
-        RowLayout {
-            id: languageSelectorRow
-            Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
-
-            PlasmaComponents.ComboBox {
-                id: sourceLanguageCombo
+        header: PlasmaExtras.PlasmoidHeading {
+            RowLayout {
+                id: languageSelectorRow
+                anchors.fill: parent
                 Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                Layout.minimumWidth: 0
-                model: root.sourceLanguages
-                textRole: "label"
-                currentIndex: root.sourceLanguageIndex
-                onCurrentIndexChanged: {
-                    if (root.sourceLanguageIndex !== currentIndex) {
-                        root.sourceLanguageIndex = currentIndex;
+                spacing: Kirigami.Units.smallSpacing
+
+                PlasmaComponents.ComboBox {
+                    id: sourceLanguageCombo
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    model: root.sourceLanguages
+                    textRole: "label"
+                    currentIndex: root.sourceLanguageIndex
+                    onCurrentIndexChanged: {
+                        if (root.sourceLanguageIndex !== currentIndex) {
+                            root.sourceLanguageIndex = currentIndex;
+                        }
                     }
                 }
-            }
 
-            PlasmaComponents.ToolButton {
-                id: swapButton
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 2
-                Layout.alignment: Qt.AlignVCenter
-                icon.name: "boost"
-                Accessible.name: "Trocar idiomas"
-                enabled: (root.sourceLanguageIndex !== 0 || root.detectedSourceLanguageCode.length > 0) && !root.detectionInProgress
-                onClicked: root.swapLanguages()
-            }
+                PlasmaComponents.ToolButton {
+                    id: swapButton
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 2
+                    Layout.alignment: Qt.AlignVCenter
+                    icon.name: "boost"
+                    Accessible.name: "Trocar idiomas"
+                    enabled: (root.sourceLanguageIndex !== 0 || root.detectedSourceLanguageCode.length > 0) && !root.detectionInProgress
+                    onClicked: root.swapLanguages()
+                }
 
-            PlasmaComponents.ComboBox {
-                id: targetLanguageCombo
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                Layout.minimumWidth: 0
-                model: root.availableLanguages
-                textRole: "label"
-                currentIndex: root.targetLanguageIndex
-                onCurrentIndexChanged: {
-                    if (root.targetLanguageIndex !== currentIndex) {
-                        root.targetLanguageIndex = currentIndex;
-                        root.lastAutoTranslatedText = "";
-                    }
-                    if (!root.targetLanguageSyncInProgress && root.sourceText.trim().length) {
-                        root.runTranslation();
+                PlasmaComponents.ComboBox {
+                    id: targetLanguageCombo
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    model: root.availableLanguages
+                    textRole: "label"
+                    currentIndex: root.targetLanguageIndex
+                    onCurrentIndexChanged: {
+                        if (root.targetLanguageIndex !== currentIndex) {
+                            root.targetLanguageIndex = currentIndex;
+                            root.lastAutoTranslatedText = "";
+                        }
+                        if (!root.targetLanguageSyncInProgress && root.sourceText.trim().length) {
+                            root.runTranslation();
+                        }
                     }
                 }
             }
         }
 
-        RowLayout {
-            id: textAreasRow
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            spacing: Kirigami.Units.smallSpacing
+        ColumnLayout {
+            anchors {
+                fill: parent
+                topMargin: -Kirigami.Units.smallSpacing + 1 // Fix for weird bottom margin in PlasmoidHeading
+            }
 
-            PlasmaComponents.TextArea {
-                id: sourceTextArea
+            RowLayout {
+                id: textAreasRow
                 Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                Layout.minimumWidth: 0
                 Layout.fillHeight: true
-                wrapMode: TextEdit.WordWrap
-                placeholderText: ""
-                text: root.sourceText
-                onTextChanged: {
-                    root.sourceText = text;
+                spacing: Kirigami.Units.smallSpacing
 
-                    if (root.autoTranslate && text.trim().length > 0) {
-                        autoTranslateTimer.restart();
-                    } else if (text.trim().length === 0) {
-                        autoTranslateTimer.stop();
-                        root.translatedText = "";
-                        root.lastAutoTranslatedText = "";
+                PlasmaComponents.TextArea {
+                    id: sourceTextArea
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    Layout.fillHeight: true
+                    wrapMode: TextEdit.WordWrap
+                    placeholderText: ""
+                    text: root.sourceText
+                    onTextChanged: {
+                        root.sourceText = text;
+
+                        if (root.autoTranslate && text.trim().length > 0) {
+                            autoTranslateTimer.restart();
+                        } else if (text.trim().length === 0) {
+                            autoTranslateTimer.stop();
+                            root.translatedText = "";
+                            root.lastAutoTranslatedText = "";
+                        }
+                    }
+                    Keys.onPressed: function (event) {
+                        if ((event.modifiers & Qt.ControlModifier) && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                            event.accepted = true;
+                            root.manualTranslationTriggered = true;
+                            autoTranslateTimer.stop();
+                            root.runTranslation();
+                        }
                     }
                 }
-                Keys.onPressed: function (event) {
-                    if ((event.modifiers & Qt.ControlModifier) && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
-                        event.accepted = true;
-                        root.manualTranslationTriggered = true;
-                        autoTranslateTimer.stop();
-                        root.runTranslation();
-                    }
+
+                PlasmaComponents.TextArea {
+                    id: translatedTextArea
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    Layout.fillHeight: true
+                    readOnly: true
+                    wrapMode: TextEdit.WordWrap
+                    placeholderText: root.isTranslating ? "..." : ""
+                    text: root.translatedText
                 }
             }
 
-            PlasmaComponents.TextArea {
-                id: translatedTextArea
+            Kirigami.InlineMessage {
                 Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                Layout.minimumWidth: 0
-                Layout.fillHeight: true
-                readOnly: true
-                wrapMode: TextEdit.WordWrap
-                placeholderText: root.isTranslating ? "..." : ""
-                text: root.translatedText
+                visible: root.errorMessage.length > 0
+                type: Kirigami.MessageType.Error
+                text: root.errorMessage
             }
-        }
-
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            visible: root.errorMessage.length > 0
-            type: Kirigami.MessageType.Error
-            text: root.errorMessage
         }
     }
 }
