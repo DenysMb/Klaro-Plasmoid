@@ -42,13 +42,11 @@ PlasmoidItem {
             return availableLanguages.length > 1 ? 1 : (availableLanguages.length ? 0 : -1);
         })()
 
-    // Auto translation configuration
     property bool autoTranslate: true
     property int autoTranslateDelay: 500
     property string lastAutoTranslatedText: ""
     property bool manualTranslationTriggered: false
 
-    // Bind to configuration when available
     Binding {
         target: root
         property: "autoTranslate"
@@ -63,7 +61,6 @@ PlasmoidItem {
         when: plasmoid.configuration.autoTranslateDelay !== undefined
     }
 
-    // Update timer interval when delay changes
     onAutoTranslateDelayChanged: {
         autoTranslateTimer.interval = root.autoTranslateDelay;
     }
@@ -88,7 +85,6 @@ PlasmoidItem {
             root.detectedSourceLanguageLabel = "";
             root.detectionOutputBuffer = "";
         }
-        // Clear auto translation cache when source language changes
         root.lastAutoTranslatedText = "";
     }
 
@@ -310,7 +306,6 @@ PlasmoidItem {
         root.sourceText = previousTranslatedText.length ? previousTranslatedText : previousSourceText;
         root.translatedText = previousSourceText;
 
-        // Clear auto translation cache when languages are swapped
         root.lastAutoTranslatedText = "";
 
         Qt.callLater(function () {
@@ -344,7 +339,6 @@ PlasmoidItem {
             translator.disconnectSource(source);
             root.lastCommandSource = "";
 
-            // Reset manual translation flag after translation completes
             root.manualTranslationTriggered = false;
 
             const detectionText = root.pendingDetectionText;
@@ -362,7 +356,6 @@ PlasmoidItem {
         }
     }
 
-    // Timer for auto translation delay
     Timer {
         id: autoTranslateTimer
         interval: root.autoTranslateDelay
@@ -370,7 +363,6 @@ PlasmoidItem {
         onTriggered: {
             const trimmedText = root.sourceText.trim();
 
-            // Only translate if conditions are met and no manual translation was recently triggered
             if (root.autoTranslate && !root.manualTranslationTriggered && trimmedText.length > 0 && !root.isTranslating && trimmedText !== root.lastAutoTranslatedText && trimmedText !== root.translatedText) {
                 root.lastAutoTranslatedText = trimmedText;
                 root.runTranslation();
@@ -429,7 +421,6 @@ PlasmoidItem {
                 onCurrentIndexChanged: {
                     if (root.targetLanguageIndex !== currentIndex) {
                         root.targetLanguageIndex = currentIndex;
-                        // Clear auto translation cache when target language changes
                         root.lastAutoTranslatedText = "";
                     }
                     if (!root.targetLanguageSyncInProgress && root.sourceText.trim().length) {
@@ -457,11 +448,9 @@ PlasmoidItem {
                 onTextChanged: {
                     root.sourceText = text;
 
-                    // Handle auto translation
                     if (root.autoTranslate && text.trim().length > 0) {
                         autoTranslateTimer.restart();
                     } else if (text.trim().length === 0) {
-                        // Clear timer and translation when text is empty
                         autoTranslateTimer.stop();
                         root.translatedText = "";
                         root.lastAutoTranslatedText = "";
@@ -471,7 +460,7 @@ PlasmoidItem {
                     if ((event.modifiers & Qt.ControlModifier) && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
                         event.accepted = true;
                         root.manualTranslationTriggered = true;
-                        autoTranslateTimer.stop(); // Stop any pending auto translation
+                        autoTranslateTimer.stop();
                         root.runTranslation();
                     }
                 }
