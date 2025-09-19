@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQml
 import org.kde.plasma.plasmoid
 import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.plasma5support as Plasma5Support
@@ -452,9 +453,13 @@ PlasmoidItem {
                     Layout.preferredWidth: 1
                     Layout.minimumWidth: 0
                     Layout.fillHeight: true
+                    focus: true
                     wrapMode: TextEdit.WordWrap
                     placeholderText: ""
                     text: root.sourceText
+                    Component.onCompleted: Qt.callLater(function () {
+                        sourceTextArea.forceActiveFocus();
+                    })
                     onTextChanged: {
                         root.sourceText = text;
 
@@ -494,6 +499,18 @@ PlasmoidItem {
                 visible: root.errorMessage.length > 0
                 type: Kirigami.MessageType.Error
                 text: root.errorMessage
+            }
+
+        }
+
+        Connections {
+            target: root
+            function onExpandedChanged() {
+                if (root.expanded) {
+                    Qt.callLater(function () {
+                        sourceTextArea.forceActiveFocus();
+                    });
+                }
             }
         }
     }
