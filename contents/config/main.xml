@@ -10,5 +10,8 @@
         <entry name="AutoTranslate" type="Bool">
             <default>true</default>
         </entry>
+        <entry name="AutoTranslateDelay" type="Int">
+            <default>500</default>
+        </entry>
     </group>
 </kcfg>
