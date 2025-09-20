@@ -226,6 +226,35 @@ PlasmoidItem {
         return "'" + text.replace(/'/g, "'\"'\"'") + "'";
     }
 
+    function copyTextAreaContent(area, focusTarget) {
+        if (!area || !area.text || !area.text.length) {
+            return;
+        }
+
+        const hadFocus = area.activeFocus;
+        const previousCursorPosition = area.cursorPosition;
+        const previousSelectionStart = area.selectionStart;
+        const previousSelectionEnd = area.selectionEnd;
+
+        area.forceActiveFocus();
+        area.selectAll();
+        area.copy();
+
+        if (previousSelectionStart !== previousSelectionEnd) {
+            area.select(previousSelectionStart, previousSelectionEnd);
+        } else {
+            area.deselect();
+            area.cursorPosition = previousCursorPosition;
+        }
+
+        const target = focusTarget || (hadFocus ? area : null);
+        if (target) {
+            Qt.callLater(function () {
+                target.forceActiveFocus();
+            });
+        }
+    }
+
     function runTranslation() {
         if (lastCommandSource) {
             translator.disconnectSource(lastCommandSource);
@@ -251,7 +280,7 @@ PlasmoidItem {
         const targetCode = targetLanguageCode();
 
         if (!targetCode.length) {
-            root.errorMessage = qsTr("Selecione um idioma de destino.");
+            root.errorMessage = i18n("Select an output language.");
             root.isTranslating = false;
             return;
         }
@@ -447,50 +476,94 @@ PlasmoidItem {
                 Layout.fillHeight: true
                 spacing: Kirigami.Units.smallSpacing
 
-                PlasmaComponents.TextArea {
-                    id: sourceTextArea
+                Item {
+                    id: sourceTextAreaContainer
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     Layout.minimumWidth: 0
                     Layout.fillHeight: true
-                    focus: true
-                    wrapMode: TextEdit.WordWrap
-                    placeholderText: ""
-                    text: root.sourceText
-                    Component.onCompleted: Qt.callLater(function () {
-                        sourceTextArea.forceActiveFocus();
-                    })
-                    onTextChanged: {
-                        root.sourceText = text;
 
-                        if (root.autoTranslate && text.trim().length > 0) {
-                            autoTranslateTimer.restart();
-                        } else if (text.trim().length === 0) {
-                            autoTranslateTimer.stop();
-                            root.translatedText = "";
-                            root.lastAutoTranslatedText = "";
+                    PlasmaComponents.TextArea {
+                        id: sourceTextArea
+                        anchors.fill: parent
+                        focus: true
+                        wrapMode: TextEdit.WordWrap
+                        placeholderText: ""
+                        text: root.sourceText
+                        Component.onCompleted: Qt.callLater(function () {
+                            sourceTextArea.forceActiveFocus();
+                        })
+                        onTextChanged: {
+                            root.sourceText = text;
+
+                            if (root.autoTranslate && text.trim().length > 0) {
+                                autoTranslateTimer.restart();
+                            } else if (text.trim().length === 0) {
+                                autoTranslateTimer.stop();
+                                root.translatedText = "";
+                                root.lastAutoTranslatedText = "";
+                            }
+                        }
+                        Keys.onPressed: function (event) {
+                            if ((event.modifiers & Qt.ControlModifier) && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                                event.accepted = true;
+                                root.manualTranslationTriggered = true;
+                                autoTranslateTimer.stop();
+                                root.runTranslation();
+                            }
                         }
                     }
-                    Keys.onPressed: function (event) {
-                        if ((event.modifiers & Qt.ControlModifier) && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
-                            event.accepted = true;
-                            root.manualTranslationTriggered = true;
-                            autoTranslateTimer.stop();
-                            root.runTranslation();
-                        }
+
+                    HoverHandler {
+                        id: sourceTextAreaHoverHandler
+                    }
+
+                    PlasmaComponents.ToolButton {
+                        id: sourceCopyButton
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        anchors.margins: Kirigami.Units.smallSpacing
+                        icon.name: "edit-copy"
+                        Accessible.name: i18n("Copy original text")
+                        visible: sourceTextAreaHoverHandler.hovered
+                        enabled: sourceTextArea.text.length > 0
+                        z: 1
+                        onClicked: root.copyTextAreaContent(sourceTextArea, sourceTextArea)
                     }
                 }
 
-                PlasmaComponents.TextArea {
-                    id: translatedTextArea
+                Item {
+                    id: translatedTextAreaContainer
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     Layout.minimumWidth: 0
                     Layout.fillHeight: true
-                    readOnly: true
-                    wrapMode: TextEdit.WordWrap
-                    placeholderText: root.isTranslating ? "..." : ""
-                    text: root.translatedText
+
+                    PlasmaComponents.TextArea {
+                        id: translatedTextArea
+                        anchors.fill: parent
+                        readOnly: true
+                        wrapMode: TextEdit.WordWrap
+                        placeholderText: root.isTranslating ? "..." : ""
+                        text: root.translatedText
+                    }
+
+                    HoverHandler {
+                        id: translatedTextAreaHoverHandler
+                    }
+
+                    PlasmaComponents.ToolButton {
+                        id: translatedCopyButton
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        anchors.margins: Kirigami.Units.smallSpacing
+                        icon.name: "edit-copy"
+                        Accessible.name: i18n("Copy translated text")
+                        visible: translatedTextAreaHoverHandler.hovered
+                        enabled: translatedTextArea.text.length > 0
+                        z: 1
+                        onClicked: root.copyTextAreaContent(translatedTextArea, sourceTextArea)
+                    }
                 }
             }
 
@@ -500,7 +573,6 @@ PlasmoidItem {
                 type: Kirigami.MessageType.Error
                 text: root.errorMessage
             }
-
         }
 
         Connections {
