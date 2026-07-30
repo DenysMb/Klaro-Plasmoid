@@ -11,6 +11,8 @@ import "languages.js" as Languages
 PlasmoidItem {
     id: root
 
+    hideOnWindowDeactivate: !plasmoid.configuration.pin
+
     readonly property var availableLanguages: Languages.all()
     property string detectedSourceLanguageCode: ""
     property string detectedSourceLanguageLabel: ""
@@ -33,6 +35,7 @@ PlasmoidItem {
     property string detectionCommandSource: ""
     property string detectionOutputBuffer: ""
     property bool targetLanguageSyncInProgress: false
+    property bool translationPendingAfterDetection: false
 
     property int sourceLanguageIndex: 0
 
@@ -78,6 +81,7 @@ PlasmoidItem {
             root.pendingDetectionText = "";
             root.detectionInProgress = false;
             root.detectionOutputBuffer = "";
+            root.translationPendingAfterDetection = false;
         } else {
             const code = sourceLanguageCode();
             if (code.length) {
@@ -148,6 +152,37 @@ PlasmoidItem {
             root.detectionInProgress = false;
             languageDetector.disconnectSource(source);
             root.detectionCommandSource = "";
+
+            if (root.translationPendingAfterDetection) {
+                root.translationPendingAfterDetection = false;
+
+                if (detectedCode.length) {
+                    const desired = desiredTargetCode(detectedCode);
+                    if (desired.length && desired !== targetLanguageCode()) {
+                        setTargetLanguageByCode(desired);
+                    }
+                }
+
+                const srcCode = sourceLanguageCode();
+                const tgtCode = targetLanguageCode();
+
+                if (!tgtCode.length) {
+                    root.errorMessage = i18n("Select an output language.");
+                    root.isTranslating = false;
+                    return;
+                }
+
+                if (srcCode.length && srcCode === tgtCode) {
+                    root.translatedText = root.sourceText;
+                    root.errorMessage = "";
+                    root.isTranslating = false;
+                    return;
+                }
+
+                root.detectedSourceLanguageCode = "";
+                root.detectedSourceLanguageLabel = "";
+                executeTranslation(srcCode, tgtCode);
+            }
         }
 
         onSourceDisconnected: function (source) {
@@ -155,6 +190,18 @@ PlasmoidItem {
                 root.detectionCommandSource = "";
                 root.detectionInProgress = false;
                 root.detectionOutputBuffer = "";
+
+                if (root.translationPendingAfterDetection) {
+                    root.translationPendingAfterDetection = false;
+                    const srcCode = sourceLanguageCode();
+                    const tgtCode = targetLanguageCode();
+                    if (tgtCode.length) {
+                        executeTranslation(srcCode, tgtCode);
+                    } else {
+                        root.errorMessage = i18n("Select an output language.");
+                        root.isTranslating = false;
+                    }
+                }
             }
         }
     }
@@ -255,6 +302,41 @@ PlasmoidItem {
         }
     }
 
+    function languageCodesMatch(a, b) {
+        if (!a.length || !b.length) {
+            return false;
+        }
+        if (a === b) {
+            return true;
+        }
+        return a.startsWith(b + "-") || b.startsWith(a + "-");
+    }
+
+    function autoTargetActive() {
+        const n = plasmoid.configuration.nativeLanguage;
+        const f = plasmoid.configuration.favoriteLanguage;
+        return n && f && n.length > 0 && f.length > 0 && !languageCodesMatch(n, f);
+    }
+
+    function desiredTargetCode(detectedCode) {
+        if (!detectedCode.length) {
+            return "";
+        }
+        return languageCodesMatch(detectedCode, plasmoid.configuration.nativeLanguage) ? plasmoid.configuration.favoriteLanguage : plasmoid.configuration.nativeLanguage;
+    }
+
+    function executeTranslation(sourceCode, targetCode) {
+        const quotedText = shellQuote(root.sourceText);
+        const languageArgument = sourceCode.length ? `${sourceCode}:${targetCode}` : `:${targetCode}`;
+        const command = `trans -b ${languageArgument} ${quotedText}`;
+
+        root.translatedText = "";
+        root.errorMessage = "";
+        root.isTranslating = true;
+        lastCommandSource = command;
+        translator.connectSource(command);
+    }
+
     function runTranslation() {
         if (lastCommandSource) {
             translator.disconnectSource(lastCommandSource);
@@ -268,11 +350,20 @@ PlasmoidItem {
             root.detectionOutputBuffer = "";
         }
 
+        root.translationPendingAfterDetection = false;
+
         const trimmedText = root.sourceText.trim();
         if (!trimmedText.length) {
             root.translatedText = "";
             root.errorMessage = "";
             root.isTranslating = false;
+            return;
+        }
+
+        if (autoTargetActive() && root.sourceLanguageIndex === 0) {
+            root.translationPendingAfterDetection = true;
+            root.isTranslating = true;
+            startDetection(trimmedText);
             return;
         }
 
@@ -292,25 +383,15 @@ PlasmoidItem {
             return;
         }
 
-        const quotedText = shellQuote(root.sourceText);
-        const languageArgument = sourceCode.length ? `${sourceCode}:${targetCode}` : `:${targetCode}`;
-        const command = `trans -b ${languageArgument} ${quotedText}`;
-
         if (sourceCode.length) {
             root.pendingDetectionText = "";
-            root.detectedSourceLanguageCode = "";
-            root.detectedSourceLanguageLabel = "";
         } else {
             root.pendingDetectionText = trimmedText;
-            root.detectedSourceLanguageCode = "";
-            root.detectedSourceLanguageLabel = "";
         }
+        root.detectedSourceLanguageCode = "";
+        root.detectedSourceLanguageLabel = "";
 
-        root.translatedText = "";
-        root.errorMessage = "";
-        root.isTranslating = true;
-        lastCommandSource = command;
-        translator.connectSource(command);
+        executeTranslation(sourceCode, targetCode);
     }
 
     function swapLanguages() {
@@ -461,6 +542,17 @@ PlasmoidItem {
                         }
                     }
                 }
+
+                PlasmaComponents.ToolButton {
+                    id: pinButton
+                    checkable: true
+                    checked: plasmoid.configuration.pin
+                    onToggled: plasmoid.configuration.pin = checked
+                    display: PlasmaComponents.AbstractButton.IconOnly
+                    icon.name: "window-pin"
+                    text: i18n("Keep Open")
+                    PlasmaComponents.ToolTip { text: pinButton.text }
+                }
             }
         }
 
@@ -530,6 +622,22 @@ PlasmoidItem {
                         z: 1
                         onClicked: root.copyTextAreaContent(sourceTextArea, sourceTextArea)
                     }
+
+                    PlasmaComponents.ToolButton {
+                        id: sourceClearButton
+                        anchors.top: sourceCopyButton.bottom
+                        anchors.right: parent.right
+                        anchors.margins: Kirigami.Units.smallSpacing
+                        icon.name: "edit-clear"
+                        Accessible.name: i18n("Clear source text")
+                        visible: sourceTextAreaHoverHandler.hovered
+                        enabled: sourceTextArea.text.length > 0
+                        z: 1
+                        onClicked: {
+                            sourceTextArea.text = "";
+                            sourceTextArea.forceActiveFocus();
+                        }
+                    }
                 }
 
                 Item {
@@ -563,6 +671,19 @@ PlasmoidItem {
                         enabled: translatedTextArea.text.length > 0
                         z: 1
                         onClicked: root.copyTextAreaContent(translatedTextArea, sourceTextArea)
+                    }
+
+                    PlasmaComponents.ToolButton {
+                        id: translatedClearButton
+                        anchors.top: translatedCopyButton.bottom
+                        anchors.right: parent.right
+                        anchors.margins: Kirigami.Units.smallSpacing
+                        icon.name: "edit-clear"
+                        Accessible.name: i18n("Clear translated text")
+                        visible: translatedTextAreaHoverHandler.hovered
+                        enabled: translatedTextArea.text.length > 0
+                        z: 1
+                        onClicked: root.translatedText = ""
                     }
                 }
             }
