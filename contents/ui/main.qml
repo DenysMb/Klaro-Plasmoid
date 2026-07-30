@@ -612,7 +612,7 @@ PlasmoidItem {
 
                     PlasmaComponents.ToolButton {
                         id: sourceCopyButton
-                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
                         anchors.right: parent.right
                         anchors.margins: Kirigami.Units.smallSpacing
                         icon.name: "edit-copy"
@@ -625,8 +625,8 @@ PlasmoidItem {
 
                     PlasmaComponents.ToolButton {
                         id: sourceClearButton
-                        anchors.top: sourceCopyButton.bottom
-                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.right: sourceCopyButton.left
                         anchors.margins: Kirigami.Units.smallSpacing
                         icon.name: "edit-clear"
                         Accessible.name: i18n("Clear source text")
@@ -662,7 +662,7 @@ PlasmoidItem {
 
                     PlasmaComponents.ToolButton {
                         id: translatedCopyButton
-                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
                         anchors.right: parent.right
                         anchors.margins: Kirigami.Units.smallSpacing
                         icon.name: "edit-copy"
@@ -671,19 +671,6 @@ PlasmoidItem {
                         enabled: translatedTextArea.text.length > 0
                         z: 1
                         onClicked: root.copyTextAreaContent(translatedTextArea, sourceTextArea)
-                    }
-
-                    PlasmaComponents.ToolButton {
-                        id: translatedClearButton
-                        anchors.top: translatedCopyButton.bottom
-                        anchors.right: parent.right
-                        anchors.margins: Kirigami.Units.smallSpacing
-                        icon.name: "edit-clear"
-                        Accessible.name: i18n("Clear translated text")
-                        visible: translatedTextAreaHoverHandler.hovered
-                        enabled: translatedTextArea.text.length > 0
-                        z: 1
-                        onClicked: root.translatedText = ""
                     }
                 }
             }
